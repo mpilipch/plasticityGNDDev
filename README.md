@@ -1,4 +1,4 @@
-PRISMS-Plasticity
+PRISMS-Plasticity - THERMAL DEVELOPMENT BRANCH - UNDER DEVELOPMENT, DO NOT USE
 =================
 <B>Code repository:</B> https://github.com/prisms-center/plasticity <br>
 <B>Code documentation:</B> https://github.com/prisms-center/plasticity/tree/master/docs <br>
