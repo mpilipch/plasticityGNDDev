@@ -293,7 +293,7 @@ void crystalPlasticity<dim>::updateAfterIncrement()
 //////////////////////////////////////////////////////////////////////////
 				this->postprocessValuesAtCellCenters(cellID,0)=cellOrientationMap[cellID];
 ////////User Defined Variables for visualization outputs for cell_centers (outputoutputCellCenters_Var1 to outputoutputCellCenters_Var24)////////
-				this->postprocessValuesAtCellCenters(cellID,1)=0; //gndDensityEl[cellID];    
+				this->postprocessValuesAtCellCenters(cellID,1)=gndDensityEl[cellID];    
 				this->postprocessValuesAtCellCenters(cellID,2)=0;
 				this->postprocessValuesAtCellCenters(cellID,3)=0;
 				this->postprocessValuesAtCellCenters(cellID,4)=0;
@@ -341,6 +341,7 @@ void crystalPlasticity<dim>::updateAfterIncrement()
 	W_kh_conv = W_kh_iter;
 	twinfraction_conv=twinfraction_iter;
 	slipfraction_conv=slipfraction_iter;
+	slipSigned_conv=slipSigned_iter;
 	rot_conv=rot_iter;
 	twin_conv=twin_iter;
 
@@ -390,7 +391,7 @@ void crystalPlasticity<dim>::updateAfterIncrement()
 					for (unsigned int q=0; q<num_quad_points; ++q){
 						std::vector<double> temp;
 						temp.push_back(cellOrientationMap[cellID]);
-
+/*
 						if (!this->userInputs.enableAdvancedTwinModel){
 							temp.push_back(phase[cellID][q]);
 						}
@@ -398,7 +399,7 @@ void crystalPlasticity<dim>::updateAfterIncrement()
 						temp.push_back(fe_values.JxW(q));
 
 						temp.push_back(twin_ouput[cellID][q]);
-
+*/
 						temp.push_back(fe_values.get_quadrature_points()[q][0]);
 						temp.push_back(fe_values.get_quadrature_points()[q][1]);
 						temp.push_back(fe_values.get_quadrature_points()[q][2]);
@@ -406,7 +407,7 @@ void crystalPlasticity<dim>::updateAfterIncrement()
 						temp.push_back(rotnew_conv[cellID][q][0]);
 						temp.push_back(rotnew_conv[cellID][q][1]);
 						temp.push_back(rotnew_conv[cellID][q][2]);
-
+/*
 						temp.push_back(Fe_conv[cellID][q][0][0]);
 						temp.push_back(Fe_conv[cellID][q][1][1]);
 						temp.push_back(Fe_conv[cellID][q][2][2]);
@@ -416,7 +417,7 @@ void crystalPlasticity<dim>::updateAfterIncrement()
 						temp.push_back(Fe_conv[cellID][q][1][2]);
 						temp.push_back(Fe_conv[cellID][q][2][0]);
 						temp.push_back(Fe_conv[cellID][q][2][1]);
-
+*/
 						temp.push_back(Fp_conv[cellID][q][0][0]);
 						temp.push_back(Fp_conv[cellID][q][1][1]);
 						temp.push_back(Fp_conv[cellID][q][2][2]);
@@ -426,7 +427,7 @@ void crystalPlasticity<dim>::updateAfterIncrement()
 						temp.push_back(Fp_conv[cellID][q][1][2]);
 						temp.push_back(Fp_conv[cellID][q][2][0]);
 						temp.push_back(Fp_conv[cellID][q][2][1]);
-
+/*
 						temp.push_back(CauchyStress[cellID][q][0][0]);
 						temp.push_back(CauchyStress[cellID][q][1][1]);
 						temp.push_back(CauchyStress[cellID][q][2][2]);
@@ -458,7 +459,7 @@ void crystalPlasticity<dim>::updateAfterIncrement()
 							temp.push_back(TinterStress_diff[cellID][q][2][0]);
 							temp.push_back(TinterStress_diff[cellID][q][2][1]);
 						}
-
+*/
 						temp.push_back(slipfraction_conv[cellID][q][0]);
 						temp.push_back(slipfraction_conv[cellID][q][1]);
 						temp.push_back(slipfraction_conv[cellID][q][2]);
@@ -477,7 +478,7 @@ void crystalPlasticity<dim>::updateAfterIncrement()
 						temp.push_back(slipfraction_conv[cellID][q][15]);
 						temp.push_back(slipfraction_conv[cellID][q][16]);
 						temp.push_back(slipfraction_conv[cellID][q][17]);
-						temp.push_back(slipfraction_conv[cellID][q][18]);
+/*						temp.push_back(slipfraction_conv[cellID][q][18]);
 						temp.push_back(slipfraction_conv[cellID][q][19]);
 						temp.push_back(slipfraction_conv[cellID][q][20]);
 						temp.push_back(slipfraction_conv[cellID][q][21]);
@@ -543,8 +544,7 @@ void crystalPlasticity<dim>::updateAfterIncrement()
 						temp.push_back(slipfraction_conv[cellID][q][81]);
 						temp.push_back(slipfraction_conv[cellID][q][82]);
 						temp.push_back(slipfraction_conv[cellID][q][83]);
-
-
+*//*
 						temp.push_back(twinfraction_conv[cellID][q][0]);
 						temp.push_back(twinfraction_conv[cellID][q][1]);
 						temp.push_back(twinfraction_conv[cellID][q][2]);
@@ -632,11 +632,11 @@ void crystalPlasticity<dim>::updateAfterIncrement()
 							temp.push_back(stateVar_conv[cellID][q][49]);
 							temp.push_back(stateVar_conv[cellID][q][50]);
 						}
-			
+*/
 						if(this->userInputs.gndOutputFlag){
 							temp.push_back(gndDensity[cellID][q]);
 
-							// 25 Lines. Will pad "extra" with 0
+							// 24 Lines. Will pad "extra" with 0
 							for (unsigned int lcvI = 0; lcvI < 24; ++lcvI) {
 								if (lcvI < gndDensityPSS[cellID][q].size()) {
 									temp.push_back(gndDensityPSS[cellID][q][lcvI]);
