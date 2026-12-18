@@ -539,7 +539,115 @@ pcout (std::cout, dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD)==0)
 
   }
 
+  temperatureFlag = parameter_handler.get_bool("Temperature Enabled");
+  if(temperatureFlag){
+    //numTempTimes=parameter_handler.get_integer("Number of Temperature Times");
+    simTempTimes = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Declared Temperature Times")));
+    simTempVals = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Declared Temperature Values")));
+    materialTemps = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Material Property Temperatures"))); 
+
+    alpha1Vals = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Coefficient of thermal expansion alpha_1")));
+    alpha2Vals = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Coefficient of thermal expansion alpha_2")));
+    alpha3Vals = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Coefficient of thermal expansion alpha_3")));
+
+
+    c11Vals = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Elasticity C11 Values")));
+    c12Vals = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Elasticity C12 Values")));
+    c13Vals = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Elasticity C13 Values")));
+    c14Vals = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Elasticity C14 Values")));
+    c33Vals = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Elasticity C33 Values")));
+    c44Vals = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Elasticity C44 Values")));
+    c66Vals = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Elasticity C66 Values")));
+
+    numBasalSystems = parameter_handler.get_integer("Number of Basal Slip Systems");
+    numPrismaticSystems = parameter_handler.get_integer("Number of Prismatic Slip Systems");
+    numPyramidalSystems = parameter_handler.get_integer("Number of Pyramidal Slip Systems");
+      
+    s0Bas = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Initial Slip Resistance Basal")));
+    s0Pri = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Initial Slip Resistance Prismatic")));
+    s0Pyr = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Initial Slip Resistance Pyramidal")));
+    sSBas = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Saturation Slip Resistance Basal")));
+    sSPri = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Saturation Slip Resistance Prismatic")));
+    sSPyr = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Saturation Slip Resistance Pyramidal")));
+    h0Bas = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Initial Hardening Modulus Basal")));
+    h0Pri = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Initial Hardening Modulus Prismatic")));
+    h0Pyr = dealii::Utilities::string_to_double(dealii::Utilities::split_string_list(parameter_handler.get("Initial Hardening Modulus Pyramidal")));
+
+    // Temperature history
+    if ((simTempTimes.size()==0)||(simTempTimes.size()!=simTempVals.size())){
+      std::cerr << "Declared Temperature Times and Values must be non-empty and of equal length (" << simTempTimes.size() << " vs " << simTempVals.size() << ")" << std::endl;
+      exit(1);
+    }
+    if (simTempTimes[0]!=0.0){
+      std::cerr << "Declared Temperature Times must start at t = 0" << std::endl;
+      exit(1);
+    }
+    for (unsigned int i=1;i<simTempTimes.size();i++){
+      if (simTempTimes[i]<=simTempTimes[i-1]){
+        std::cerr << "Declared Temperature Times must be strictly increasing" << std::endl;
+        exit(1);
+      }
+    }
+    // Material temperature grid: strictly increasing, covering theta_0 and every temperature reached
+    if (materialTemps.size()<2){
+      std::cerr << "Material Property Temperatures needs at least two values" << std::endl;
+      exit(1);
+    }
+    for (unsigned int i=1;i<materialTemps.size();i++){
+      if (materialTemps[i]<=materialTemps[i-1]){
+        std::cerr << "Material Property Temperatures must be strictly increasing" << std::endl;
+        exit(1);
+      }
+    }
+    double minTemp = *std::min_element(simTempVals.begin(),simTempVals.end());
+    double maxTemp = *std::max_element(simTempVals.begin(),simTempVals.end());
+    if ((minTemp<materialTemps.front())||(maxTemp>materialTemps.back())){
+      std::cerr << "Material Property Temperatures [" << materialTemps.front() << ", " << materialTemps.back()
+                << "] must cover all Declared Temperature Values [" << minTemp << ", " << maxTemp << "]" << std::endl;
+      exit(1);
+    }
+ 
+      // Every material list has one value per grid temperature
+  const std::vector<std::pair<std::string,const std::vector<double>*> > materialLists = {
+    {"Coefficient of thermal expansion alpha_1",&alpha1Vals}, {"Coefficient of thermal expansion alpha_2",&alpha2Vals},
+    {"Coefficient of thermal expansion alpha_3",&alpha3Vals},
+    {"Elasticity C11 Values",&c11Vals}, {"Elasticity C12 Values",&c12Vals}, {"Elasticity C13 Values",&c13Vals},
+    {"Elasticity C14 Values",&c14Vals}, {"Elasticity C33 Values",&c33Vals}, {"Elasticity C44 Values",&c44Vals},
+    {"Elasticity C66 Values",&c66Vals},
+    {"Initial Slip Resistance Basal",&s0Bas}, {"Initial Slip Resistance Prismatic",&s0Pri}, {"Initial Slip Resistance Pyramidal",&s0Pyr},
+    {"Saturation Slip Resistance Basal",&sSBas}, {"Saturation Slip Resistance Prismatic",&sSPri}, {"Saturation Slip Resistance Pyramidal",&sSPyr},
+    {"Initial Hardening Modulus Basal",&h0Bas}, {"Initial Hardening Modulus Prismatic",&h0Pri}, {"Initial Hardening Modulus Pyramidal",&h0Pyr}};
+  for (unsigned int k=0;k<materialLists.size();k++){
+    if (materialLists[k].second->size()!=materialTemps.size()){
+      std::cerr << materialLists[k].first << " has " << materialLists[k].second->size()
+                << " values; Material Property Temperatures has " << materialTemps.size() << std::endl;
+      exit(1);
+    }
+  }
+
+  // Values that must be positive: diagonal stiffness and all slip parameters
+  for (unsigned int i=0;i<materialTemps.size();i++){
+    if ((c11Vals[i]<=0)||(c33Vals[i]<=0)||(c44Vals[i]<=0)||(c66Vals[i]<=0)){
+      std::cerr << "C11, C33, C44 and C66 must be positive (temperature " << materialTemps[i] << ")" << std::endl;
+      exit(1);
+    }
+    for (unsigned int k=10;k<materialLists.size();k++){
+      if ((*materialLists[k].second)[i]<=0){
+        std::cerr << materialLists[k].first << " must be positive (temperature " << materialTemps[i] << ")" << std::endl;
+        exit(1);
+      }
+    }
+  }
+
+  // Slip families: basal, then prismatic, then pyramidal, in slip-file order
+  if (numBasalSystems+numPrismaticSystems+numPyramidalSystems!=numSlipSystems1){
+    std::cerr << "Basal + Prismatic + Pyramidal slip system counts (" << numBasalSystems+numPrismaticSystems+numPyramidalSystems
+              << ") must equal Number of Slip Systems (" << numSlipSystems1 << ")" << std::endl;
+    exit(1);
+  }
+  }
 }
+
 
 void userInputParameters::declare_parameters(dealii::ParameterHandler & parameter_handler){
 
@@ -959,6 +1067,38 @@ void userInputParameters::declare_parameters(dealii::ParameterHandler & paramete
   parameter_handler.declare_entry("Twin Threshold Fraction 4","-1",dealii::Patterns::Double(),"Threshold fraction of characteristic twin shear (<1) Phase 4");
   parameter_handler.declare_entry("Twin Saturation Factor 4","-1",dealii::Patterns::Double(),"Twin growth saturation factor  (<(1-twinThresholdFraction)) Phase 4");
   parameter_handler.declare_entry("Characteristic Twin Shear 4","-1",dealii::Patterns::Double(),"characteristic twin shear Phase 4");
+
+  parameter_handler.declare_entry("Temperature Enabled","false",dealii::Patterns::Bool(),"Flag to indicate if temperature effects are enabled");
+  parameter_handler.declare_entry("Declared Temperature Times","",dealii::Patterns::List(dealii::Patterns::Double()),"Timing of the the temperature values");
+  parameter_handler.declare_entry("Declared Temperature Values","",dealii::Patterns::List(dealii::Patterns::Double()),"Provided temperature values");
+
+  parameter_handler.declare_entry("Coefficient of thermal expansion alpha_1","",dealii::Patterns::List(dealii::Patterns::Double()),"Coefficient of thermal expansion alpha_1 by material temperature");
+  parameter_handler.declare_entry("Coefficient of thermal expansion alpha_2","",dealii::Patterns::List(dealii::Patterns::Double()),"Coefficient of thermal expansion alpha_2 by material temperature");
+  parameter_handler.declare_entry("Coefficient of thermal expansion alpha_3","",dealii::Patterns::List(dealii::Patterns::Double()),"Coefficient of thermal expansion alpha_3 by material temperature");
+
+  parameter_handler.declare_entry("Elasticity C11 Values","",dealii::Patterns::List(dealii::Patterns::Double()),"Elasticity C11 by material temperature");
+  parameter_handler.declare_entry("Elasticity C12 Values","",dealii::Patterns::List(dealii::Patterns::Double()),"Elasticity C12 by material temperature");
+  parameter_handler.declare_entry("Elasticity C13 Values","",dealii::Patterns::List(dealii::Patterns::Double()),"Elasticity C13 by material temperature");
+  parameter_handler.declare_entry("Elasticity C14 Values","",dealii::Patterns::List(dealii::Patterns::Double()),"Elasticity C14 by material temperature");
+  parameter_handler.declare_entry("Elasticity C33 Values","",dealii::Patterns::List(dealii::Patterns::Double()),"Elasticity C33 by material temperature");
+  parameter_handler.declare_entry("Elasticity C44 Values","",dealii::Patterns::List(dealii::Patterns::Double()),"Elasticity C44 by material temperature");
+  parameter_handler.declare_entry("Elasticity C66 Values","",dealii::Patterns::List(dealii::Patterns::Double()),"Elasticity C66 by material temperature");
+
+  
+  parameter_handler.declare_entry("Initial Slip Resistance Basal","",dealii::Patterns::List(dealii::Patterns::Double()),"Initial slip resistance for each material temperature value");
+  parameter_handler.declare_entry("Initial Slip Resistance Prismatic","",dealii::Patterns::List(dealii::Patterns::Double()),"Initial slip resistance for each material temperature value");
+  parameter_handler.declare_entry("Initial Slip Resistance Pyramidal","",dealii::Patterns::List(dealii::Patterns::Double()),"Initial slip resistance for each material temperature value");
+  parameter_handler.declare_entry("Saturation Slip Resistance Basal","",dealii::Patterns::List(dealii::Patterns::Double()),"Saturation slip resistance for each material temperature value");
+  parameter_handler.declare_entry("Saturation Slip Resistance Prismatic","",dealii::Patterns::List(dealii::Patterns::Double()),"Saturation slip resistance for each material temperature value");
+  parameter_handler.declare_entry("Saturation Slip Resistance Pyramidal","",dealii::Patterns::List(dealii::Patterns::Double()),"Saturation slip resistance for each material temperature value");
+  parameter_handler.declare_entry("Initial Hardening Modulus Basal","",dealii::Patterns::List(dealii::Patterns::Double()),"Initial hardening modulus for each material temperature value");
+  parameter_handler.declare_entry("Initial Hardening Modulus Prismatic","",dealii::Patterns::List(dealii::Patterns::Double()),"Initial hardening modulus for each material temperature value");
+  parameter_handler.declare_entry("Initial Hardening Modulus Pyramidal","",dealii::Patterns::List(dealii::Patterns::Double()),"Initial hardening modulus for each material temperature value");
+  
+  parameter_handler.declare_entry("Material Property Temperatures","",dealii::Patterns::List(dealii::Patterns::Double()),"Temperature grid for the thermal material property lists");
+  parameter_handler.declare_entry("Number of Basal Slip Systems","0",dealii::Patterns::Integer(0),"Number of basal slip systems, listed first in the slip files");
+  parameter_handler.declare_entry("Number of Prismatic Slip Systems","0",dealii::Patterns::Integer(0),"Number of prismatic slip systems, listed after the basal systems");
+  parameter_handler.declare_entry("Number of Pyramidal Slip Systems","0",dealii::Patterns::Integer(0),"Number of pyramidal slip systems, listed after the prismatic systems");
 
   //    }
 

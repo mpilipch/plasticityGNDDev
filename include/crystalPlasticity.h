@@ -261,6 +261,15 @@ private:
   */
   std::vector<unsigned int> cellOrientationMap;
   void loadOrientations();
+
+  // Thermal modification parameters, functions
+  double interpolationTemp(double t) const; //temp @ time t
+  double integrateMaterialTable(const std::vector<double> &values, double theta) const; // Exact integral from materialTemps.front() to theta
+  double thermalStretch(unsigned int axis, double theta) const; // lambda_axis = exp(int_{theta0}^{theta} alpha_axis)
+  double slipFamilyValue(unsigned int slipSystem, const std::vector<double> &bas, const std::vector<double> &pri, const std::vector<double> &pyr, double theta) const; // Family value at theta
+  void assembleThermalStiffness(double theta, FullMatrix<double> &C) const; // Crystal-frame 6x6 from the seven constants at theta
+  double interpolateMaterialTable(const std::vector<double> &values, double theta) const; // Piecewise-linear on materialTemps
+  bool isPositiveDefinite(const FullMatrix<double> &A) const; // Cholesky test of a symmetric matrix
 };
 
 #endif

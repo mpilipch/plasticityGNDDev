@@ -328,8 +328,63 @@ public:
   double twinThresholdFraction4; // threshold fraction of characteristic twin shear (<1)
   double twinSaturationFactor4; // twin growth saturation factor  (<(1-twinThresholdFraction))
   double twinShear4; // characteristic twin shear
+/*
+  bool temperatureFlag; // Flag to indicate if temperature effects are enabled
+  std::vector<double> tempTimes; // Timing of the the temperature values
+  std::vector<double> tempVals; // Provided temperature values
+  std::vector<double> alpha1Vals; // Coefficient of thermal expansion (alpha1) for each temperature value
+  std::vector<double> alpha2Vals; // Coefficient of thermal expansion (alpha2) for each temperature value
+  std::vector<double> alpha3Vals; // Coefficient of thermal expansion (alpha3) for each temperature value
+  std::vector<double> c11Vals; // C11 for each temperature value
+  std::vector<double> c12Vals; // C12 for each temperature value
+  std::vector<double> c13Vals; // C13 for each temperature value
+  std::vector<double> c14Vals; // C14 for each temperature value
+  std::vector<double> c33Vals; // C33 for each temperature value
+  std::vector<double> c44Vals; // C44 for each temperature value
+  std::vector<double> c66Vals; // C66 for each temperature value
+  std::vector<double> s0Bas; // initial slip resistance for each temperature value
+  std::vector<double> s0Pri; // initial slip resistance for each temperature value
+  std::vector<double> s0Pyr; // initial slip resistance for each temperature value
+  std::vector<double> sSBas; // saturation slip resistance for each temperature value
+  std::vector<double> sSPri; // saturation slip resistance for each temperature value
+  std::vector<double> sSPyr; // saturation slip resistance for each temperature value
+  std::vector<double> h0Bas; // initial hardening modulus for each temperature value
+  std::vector<double> h0Pri; // initial hardening modulus for each temperature value
+  std::vector<double> h0Pyr; // initial hardening modulus for each temperature value
+  */
 
-private:
+  bool temperatureFlag; // Flag to indicate if temperature effects are enabled
+  std::vector<double> simTempTimes; // Timing of the the temperature values
+  std::vector<double> simTempVals; // Provided temperature values; simTempVals[0] is the stress-free temperature (F_theta = I)
+  std::vector<double> materialTemps; // Temperature grid for all material property lists below (strictly increasing)
+  
+  std::vector<double> alpha1Vals; // Instantaneous CTE along crystal axis 1 at each materialTemps value
+  std::vector<double> alpha2Vals; // Instantaneous CTE along crystal axis 2 at each materialTemps value
+  std::vector<double> alpha3Vals; // Instantaneous CTE along crystal axis 3 at each materialTemps value
+  
+  std::vector<double> c11Vals; // C11 at each materialTemps value
+  std::vector<double> c12Vals; // C12 at each materialTemps value
+  std::vector<double> c13Vals; // C13 at each materialTemps value
+  std::vector<double> c14Vals; // C14 at each materialTemps value
+  std::vector<double> c33Vals; // C33 at each materialTemps value
+  std::vector<double> c44Vals; // C44 at each materialTemps value
+  std::vector<double> c66Vals; // C66 at each materialTemps value
+  
+  std::vector<double> s0Bas; // Basal initial slip resistance at each materialTemps value
+  std::vector<double> s0Pri; // Prismatic initial slip resistance at each materialTemps value
+  std::vector<double> s0Pyr; // Pyramidal initial slip resistance at each materialTemps value
+  std::vector<double> sSBas; // Basal saturation slip resistance at each materialTemps value
+  std::vector<double> sSPri; // Prismatic saturation slip resistance at each materialTemps value
+  std::vector<double> sSPyr; // Pyramidal saturation slip resistance at each materialTemps value
+  std::vector<double> h0Bas; // Basal initial hardening modulus at each materialTemps value
+  std::vector<double> h0Pri; // Prismatic initial hardening modulus at each materialTemps value
+  std::vector<double> h0Pyr; // Pyramidal initial hardening modulus at each materialTemps value
+  
+  unsigned int numBasalSystems; // Number of basal systems; listed first in the slip files
+  unsigned int numPrismaticSystems; // Number of prismatic systems; listed after the basal systems
+  unsigned int numPyramidalSystems; // Number of pyramidal systems; listed after the prismatic systems
+
+  private:
   dealii::ConditionalOStream  pcout;
 };
 

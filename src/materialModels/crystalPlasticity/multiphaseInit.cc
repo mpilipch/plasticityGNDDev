@@ -44,8 +44,10 @@ void crystalPlasticity<dim>::multiphaseInit(unsigned int cellID,
     powerLawExponentTwin.reinit(n_twin_systems);
 
     for(unsigned int i=0;i<n_slip_systems;i++){
-      initialHardeningModulus[i]=this->userInputs.initialHardeningModulus1[i];
-      saturationStress[i]=this->userInputs.saturationStress1[i];
+      if(!this->userInputs.temperatureFlag){
+        initialHardeningModulus[i]=this->userInputs.initialHardeningModulus1[i];
+        saturationStress[i]=this->userInputs.saturationStress1[i];
+      }
       powerLawExponent[i]=this->userInputs.powerLawExponent1[i];
     }
     for(unsigned int i=0;i<n_twin_systems;i++){

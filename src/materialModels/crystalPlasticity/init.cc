@@ -189,9 +189,24 @@ void crystalPlasticity<dim>::init(unsigned int num_quad_points)
   //Elastic Stiffness Matrix Dmat
   Dmat_SinglePhase.reinit(6,6); Dmat=0.0;
 
-  for(unsigned int i=0;i<6;i++){
-    for(unsigned int j=0;j<6;j++){
-      Dmat_SinglePhase[i][j] = this->userInputs.elasticStiffness1[i][j];
+  if (!this->userInputs.temperatureFlag){
+    for(unsigned int i=0;i<6;i++){
+     for(unsigned int j=0;j<6;j++){
+       Dmat_SinglePhase[i][j] = this->userInputs.elasticStiffness1[i][j];
+     }
+   }
+  }
+  else{
+    // The assembled stiffness must be positive definite at every material grid temperature.
+    // Between grid points it is a convex combination of these matrices, so it stays positive definite.
+    FullMatrix<double> Ccheck;
+    for (unsigned int m=0;m<this->userInputs.materialTemps.size();m++){
+      assembleThermalStiffness(this->userInputs.materialTemps[m],Ccheck);
+     if (!isPositiveDefinite(Ccheck)){
+        std::cerr << "Elasticity C11-C66 Values give a stiffness matrix that is not positive definite at temperature "
+                  << this->userInputs.materialTemps[m] << std::endl;
+        exit(1);
+      }
     }
   }
 
@@ -254,7 +269,12 @@ void crystalPlasticity<dim>::init(unsigned int num_quad_points)
   Vector<double> W_kh_init1;
 
   for (unsigned int i=0;i<n_slip_systems_SinglePhase;i++){
-    s0_init(i)=this->userInputs.initialSlipResistance1[i];
+    //s0_init(i)=this->userInputs.initialSlipResistance1[i];
+    // With thermal input, slip resistance starts at the family value at theta(t=0)
+    if (this->userInputs.temperatureFlag)
+      s0_init(i)=slipFamilyValue(i,this->userInputs.s0Bas,this->userInputs.s0Pri,this->userInputs.s0Pyr,interpolationTemp(0.0));
+    else
+      s0_init(i)=this->userInputs.initialSlipResistance1[i];
   }
 
   for (unsigned int i=0;i<n_twin_systems_SinglePhase;i++){

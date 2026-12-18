@@ -15,6 +15,21 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
   {
 
     multiphaseInit(cellID,quadPtID);
+    // Thermal input: prescribed uniform temperature at the start (theta_n) and end (theta_{n+1}) of
+    // this increment, and the stiffness and slip parameters at theta_{n+1} (backward Euler).
+    // totalLoadFactor is advanced only after updateAfterIncrement, so these hold for all Newton
+    // iterations and for the re-integration.
+    double temperatureT=0.0, temperatureTau=0.0;
+    if(this->userInputs.temperatureFlag){
+      temperatureT=interpolationTemp(this->totalLoadFactor*this->delT);
+      temperatureTau=interpolationTemp((this->totalLoadFactor+this->loadFactorSetByModel)*this->delT);
+      assembleThermalStiffness(temperatureTau,elasticStiffnessMatrix);
+      for (unsigned int i=0;i<n_slip_systems;i++){
+        saturationStress[i]=slipFamilyValue(i,this->userInputs.sSBas,this->userInputs.sSPri,this->userInputs.sSPyr,temperatureTau);
+        initialHardeningModulus[i]=slipFamilyValue(i,this->userInputs.h0Bas,this->userInputs.h0Pri,this->userInputs.h0Pyr,temperatureTau);
+      }
+    }
+
     F_tau=F; // Deformation Gradient
     FullMatrix<double> FE_t(dim,dim),FP_t(dim,dim);  //Elastic and Plastic deformation gradient
     Vector<double> s_alpha_t(n_Tslip_systems); // Slip resistance
@@ -32,6 +47,17 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
       s_alpha_t[i]=s_alpha_conv[cellID][quadPtID][i];
       W_kh_t[i] = W_kh_conv[cellID][quadPtID][i];
     }
+
+    if(this->userInputs.temperatureFlag){
+      // Additive rule: s = s0(theta) + accumulated hardening, so a temperature change shifts s by
+      // s0(theta_{n+1}) - s0(theta_n). While a point is elastic this gives s = s0(theta) exactly.
+      // Slip systems only; twin resistances are not temperature dependent.
+      for (unsigned int i=0;i<n_slip_systems;i++){
+        s_alpha_t[i]+=slipFamilyValue(i,this->userInputs.s0Bas,this->userInputs.s0Pri,this->userInputs.s0Pyr,temperatureTau)
+                     -slipFamilyValue(i,this->userInputs.s0Bas,this->userInputs.s0Pri,this->userInputs.s0Pyr,temperatureT);
+      }
+    }
+
     rot1=rot_conv[cellID][quadPtID];
 
 
@@ -41,6 +67,22 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
     rotmat=0.0;
     odfpoint(rotmat,rot1);
 
+    // Thermal deformation gradient F_theta = R diag(lambda) R^T (R: crystal -> sample, as for the
+    // Schmid tensors). Only its inverse and determinant are needed. Identity when thermal is off.
+    FullMatrix<double> FthetaInv(dim,dim), FpThetaInv(dim,dim);
+    double Jtheta=1.0;
+    FthetaInv=IdentityMatrix(dim);
+    if(this->userInputs.temperatureFlag){
+      FullMatrix<double> lambdaInv(dim,dim), RlambdaInv(dim,dim);
+      lambdaInv=0.0;
+      for (unsigned int i=0;i<dim;i++){
+        double lambda=thermalStretch(i,temperatureTau);
+        lambdaInv[i][i]=1.0/lambda;
+        Jtheta*=lambda;
+      }
+      rotmat.mmult(RlambdaInv,lambdaInv);
+      RlambdaInv.mTmult(FthetaInv,rotmat);
+    }
 
     FullMatrix<double> temp(dim,dim),temp1(dim,dim),temp2(dim,dim),temp3(dim,dim),temp4(dim,dim),temp5(dim,dim),temp6(dim,dim); // Temporary matrices
     FullMatrix<double> T_tau(dim,dim),P_tau(dim,dim);
@@ -140,7 +182,9 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
     FP_tau=FP_t;
     FE_tau.reinit(dim,dim);
     Fpn_inv=0.0; Fpn_inv.invert(FP_t);
-    F_tau.mmult(FE_tau,Fpn_inv);
+    //F_tau.mmult(FE_tau,Fpn_inv);
+    Fpn_inv.mmult(FpThetaInv,FthetaInv);
+    F_tau.mmult(FE_tau,FpThetaInv);
     s_alpha_tau=s_alpha_t;
     W_kh_tau = W_kh_t;
 
@@ -159,9 +203,11 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
 
       FP_t2=FP_tau;
       Fpn_inv=0.0; Fpn_inv.invert(FP_t2);
+      Fpn_inv.mmult(FpThetaInv,FthetaInv);
       FE_tau_trial=0.0;
       F_trial=0.0;
-      F_tau.mmult(FE_tau_trial,Fpn_inv);F_trial = FE_tau_trial;
+      //F_tau.mmult(FE_tau_trial,Fpn_inv);F_trial = FE_tau_trial;
+      F_tau.mmult(FE_tau_trial,FpThetaInv);F_trial = FE_tau_trial;
 
       temp.reinit(dim,dim); temp=0.0;
       temp=FE_tau_trial;
@@ -193,7 +239,8 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
       temp.invert(F_tau); T_tau.mTmult(temp2,temp);
 
 
-      P_tau.equ(det_FE_tau,temp2);
+      //P_tau.equ(det_FE_tau,temp2);
+      P_tau.equ(det_F_tau,temp2);
 
 
       //% % % % % STEP 3 % % % % %
@@ -360,7 +407,9 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
 
         // % % % % % STEP 8 % % % % %
         temp.invert(FP_tau);
-        F_tau.mmult(FE_tau,temp);
+        temp.mmult(FpThetaInv,FthetaInv);
+//        F_tau.mmult(FE_tau,temp);
+        F_tau.mmult(FE_tau,FpThetaInv);
 
         FE_tau.Tmmult(Ce_tau,FE_tau);
 
@@ -456,8 +505,10 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
       }
 
       Fpn_inv = 0.0; Fpn_inv.invert(FP_tau);
+      Fpn_inv.mmult(FpThetaInv,FthetaInv);
       FE_tau = 0.0;
-      F_tau.mmult(FE_tau, Fpn_inv);
+      //F_tau.mmult(FE_tau, Fpn_inv);
+      F_tau.mmult(FE_tau, FpThetaInv);
       temp.reinit(dim,dim);
       det_FE_tau=FE_tau.determinant();
       FE_tau.mmult(temp,T_star_tau); temp.equ(1.0/det_FE_tau,temp);
@@ -487,11 +538,13 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
               for (unsigned int l=0;l<dim;l++){
                 for (unsigned int a=0;a<dim;a++){
                   for (unsigned int b=0;b<dim;b++){
-                    delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)-temp1(i,a)*delFp_delF(3*a+b,3*k+l)*Fpn_inv(b,j);
+                    //delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)-temp1(i,a)*delFp_delF(3*a+b,3*k+l)*Fpn_inv(b,j);
+                    delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)-temp1(i,a)*delFp_delF(3*a+b,3*k+l)*FpThetaInv(b,j);
                   }
                 }
                 if(i==k){
-                  delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)+Fpn_inv(l,j);
+                  //delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)+Fpn_inv(l,j);
+                  delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)+FpThetaInv(l,j);
                 }
               }
             }
@@ -843,11 +896,13 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
             for (unsigned int l=0;l<dim;l++){
               for (unsigned int a=0;a<dim;a++){
                 for (unsigned int b=0;b<dim;b++){
-                  delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)-temp1(i,a)*delFp_delF(3*a+b,3*k+l)*Fpn_inv(b,j);
+                  //delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)-temp1(i,a)*delFp_delF(3*a+b,3*k+l)*Fpn_inv(b,j);
+                  delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)-temp1(i,a)*delFp_delF(3*a+b,3*k+l)*FpThetaInv(b,j);
                 }
               }
               if(i==k){
-                delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)+Fpn_inv(l,j);
+//                delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)+Fpn_inv(l,j);
+                delFe_delF(3*i+j,3*k+l)=delFe_delF(3*i+j,3*k+l)+FpThetaInv(l,j);
               }
             }
           }
@@ -912,7 +967,7 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
         }
       }
 
-
+      PK_Stiff5*=Jtheta;  // Check - temperature
       dP_dF=0.0;
       FullMatrix<double> L(dim,dim),mn(dim,dim);
       L = IdentityMatrix(dim);
@@ -1020,5 +1075,115 @@ void crystalPlasticity<dim>::calculatePlasticity(unsigned int cellID,
 
 
   }
+ 
+//////////////////////////////////////////////////////////////////////////
+// Thermal helper functions
+//////////////////////////////////////////////////////////////////////////
+
+template <int dim>
+double crystalPlasticity<dim>::interpolationTemp(double t) const
+{
+  const std::vector<double> &times=this->userInputs.simTempTimes;
+  const std::vector<double> &temps=this->userInputs.simTempVals;
+  if (t<=times.front()) return temps.front();
+  if (t>=times.back()) return temps.back();
+  unsigned int m=1;
+  while (times[m]<t) m++;
+  double w=(t-times[m-1])/(times[m]-times[m-1]);
+  return (1.0-w)*temps[m-1]+w*temps[m];
+}
+
+template <int dim>
+double crystalPlasticity<dim>::interpolateMaterialTable(const std::vector<double> &values, double theta) const
+{
+  // Input validation guarantees materialTemps covers every schedule temperature, so the end clamps are never reached in a validated run
+  const std::vector<double> &grid=this->userInputs.materialTemps;
+  if (theta<=grid.front()) return values.front();
+  if (theta>=grid.back()) return values.back();
+  unsigned int m=1;
+  while (grid[m]<theta) m++;
+  double w=(theta-grid[m-1])/(grid[m]-grid[m-1]);
+  return (1.0-w)*values[m-1]+w*values[m];
+}
+
+template <int dim>
+double crystalPlasticity<dim>::integrateMaterialTable(const std::vector<double> &values, double theta) const
+{
+  // Exact integral of the piecewise-linear table from materialTemps.front() to theta (trapezoid per segment)
+  const std::vector<double> &grid=this->userInputs.materialTemps;
+  double integral=0.0;
+  for (unsigned int m=1;m<grid.size();m++){
+    if (theta<=grid[m-1]) break;
+    double upper=std::min(theta,grid[m]);
+    double valueUpper=values[m-1]+(values[m]-values[m-1])*(upper-grid[m-1])/(grid[m]-grid[m-1]);
+    integral+=0.5*(values[m-1]+valueUpper)*(upper-grid[m-1]);
+  }
+  return integral;
+}
+
+template <int dim>
+double crystalPlasticity<dim>::thermalStretch(unsigned int axis, double theta) const
+{
+  // Instantaneous (true) CTE along crystal axis 1-3: lambda = exp(int_{theta0}^{theta} alpha),
+  // with theta0 = theta(t=0) = simTempVals[0], the stress-free temperature
+  const std::vector<double> &alpha = (axis==0) ? this->userInputs.alpha1Vals
+                                   : (axis==1) ? this->userInputs.alpha2Vals
+                                               : this->userInputs.alpha3Vals;
+  return std::exp(integrateMaterialTable(alpha,theta)-integrateMaterialTable(alpha,this->userInputs.simTempVals[0]));
+}
+
+template <int dim>
+double crystalPlasticity<dim>::slipFamilyValue(unsigned int slipSystem, const std::vector<double> &bas,
+  const std::vector<double> &pri, const std::vector<double> &pyr, double theta) const
+{
+  // Slip files list basal systems first, then prismatic, then pyramidal
+  if (slipSystem<this->userInputs.numBasalSystems)
+    return interpolateMaterialTable(bas,theta);
+  if (slipSystem<this->userInputs.numBasalSystems+this->userInputs.numPrismaticSystems)
+    return interpolateMaterialTable(pri,theta);
+  return interpolateMaterialTable(pyr,theta);
+}
+
+template <int dim>
+void crystalPlasticity<dim>::assembleThermalStiffness(double theta, FullMatrix<double> &C) const
+{
+  // Voigt order 11,22,33,23,13,12, engineering shear (same convention as Elastic Stiffness rows).
+  // Trigonal (-3m) form with x along a; C66 is read, so the same form also covers hexagonal,
+  // tetragonal (4/mmm) and cubic inputs.
+  const double c11=interpolateMaterialTable(this->userInputs.c11Vals,theta);
+  const double c12=interpolateMaterialTable(this->userInputs.c12Vals,theta);
+  const double c13=interpolateMaterialTable(this->userInputs.c13Vals,theta);
+  const double c14=interpolateMaterialTable(this->userInputs.c14Vals,theta);
+  const double c33=interpolateMaterialTable(this->userInputs.c33Vals,theta);
+  const double c44=interpolateMaterialTable(this->userInputs.c44Vals,theta);
+  const double c66=interpolateMaterialTable(this->userInputs.c66Vals,theta);
+  C.reinit(6,6); C=0.0;
+  C[0][0]=c11; C[0][1]=c12; C[0][2]=c13; C[0][3]=c14;
+  C[1][0]=c12; C[1][1]=c11; C[1][2]=c13; C[1][3]=-c14;
+  C[2][0]=c13; C[2][1]=c13; C[2][2]=c33;
+  C[3][0]=c14; C[3][1]=-c14; C[3][3]=c44;
+  C[4][4]=c44; C[4][5]=c14;
+  C[5][4]=c14; C[5][5]=c66;
+}
+
+template <int dim>
+bool crystalPlasticity<dim>::isPositiveDefinite(const FullMatrix<double> &A) const
+{
+  // Cholesky factorization of the symmetric matrix A; it fails at the first non-positive pivot
+  const unsigned int n=A.m();
+  FullMatrix<double> L(n,n);
+  for (unsigned int j=0;j<n;j++){
+    double d=A(j,j);
+    for (unsigned int k=0;k<j;k++) d-=L(j,k)*L(j,k);
+    if (d<=0.0) return false;
+    L(j,j)=std::sqrt(d);
+    for (unsigned int i=j+1;i<n;i++){
+      double s=A(i,j);
+      for (unsigned int k=0;k<j;k++) s-=L(i,k)*L(j,k);
+      L(i,j)=s/L(j,j);
+    }
+  }
+  return true;
+}
 
   #include "../../../include/crystalPlasticity_template_instantiations.h"
